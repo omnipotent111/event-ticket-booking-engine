@@ -18,17 +18,36 @@ Include the affected commit or image ID, observed behavior, expected behavior, i
 
 The latest manual scan reported 48 fewer high and critical findings than the original (48 / 59 = 81.36%). The scan was supplied as a summary. Its image digest, scanner database timestamp and full report were unavailable for independent comparison. No findings were suppressed or accepted as exceptions.
 
-### Outstanding Debian runtime review
+### Debian 13 runtime review, January 2, 2027
 
-All 11 high findings remain open. The summary lists no fixed versions. That does not establish that Debian has no patches. The summary contains no Debian CVE identifiers, affected packages or installed revisions. Individual applicability, vendor status and package-specific mitigations cannot be assigned from the count.
+The maintainer supplied **11 HIGH package findings across 10 CVEs**. The glibc entry occurs twice. All remain open. Debian's tracker marks each reported **source package revision** vulnerable in trixie and lists **no fixed trixie revision** for these IDs. The versions below are Debian unstable fixes for context only. Do not mix unstable packages into the stable runtime. Debian's `no-dsa` notes classify some issues as minor with no dedicated advisory planned. This does not change the reported HIGH counts.
 
-For each supplied ID, record the binary and source package, installed Debian revision and the trixie disposition in the [Debian Security Tracker](https://security-tracker.debian.org/tracker/). Link the relevant [Debian security advisory](https://www.debian.org/security/) and compare Debian package revisions, including backports. Record the runtime feature involved, an evidence-based applicability decision, any fixed revision, interim controls and a review date. Reconcile the findings against the exact reviewed image before closing them.
+| Debian source | Reported binary packages | Reported revision | Application relevance |
+|---|---|---|---|
+| glibc | libc6, libc-bin | `2.41-12+deb13u6` | Native runtime exposure is possible. Use of the affected character conversions is unconfirmed. |
+| expat | libexpat1 | `2.9.0-1~deb13u1` | The booking API uses JSON. No direct Expat use was identified. Indirect native use remains unverified. |
+| util-linux | libuuid1 | `2.41.5-0+deb13u1` | All four records concern mount or namespace operations outside the UUID library. Its presence alone does not establish that the affected tools are installed or reachable. |
 
-Until that review, keep the deployment private, restrict ingress and service-to-service traffic, avoid privileged containers and host mounts, and rebuild when updated base packages become available. The non-root process and shell-free image limit available privileges and tools. They do not establish that a library is unaffected.
+| Debian tracker | Source | Trixie status | Unstable fix | Affected operation and interim mitigation |
+|---|---|---|---|---|
+| [CVE-2026-146838](https://security-tracker.debian.org/tracker/CVE-2026-146838) | glibc | Vulnerable, no-dsa | 2.43-10 | Native conversion in CP1255 or CP1258. Keep a UTF-8 locale and avoid these native conversions. |
+| [CVE-2026-113351](https://security-tracker.debian.org/tracker/CVE-2026-113351) | expat | Vulnerable, no-dsa | 2.10.0-1 | Expat parser reset and memory accounting. Avoid reusing parsers across documents and limit memory. |
+| [CVE-2026-115506](https://security-tracker.debian.org/tracker/CVE-2026-115506) | expat | Vulnerable, no-dsa | 2.10.0-1 | Delayed XML entity expansion limits. Disable DTDs and entity expansion for untrusted documents. |
+| [CVE-2026-117610](https://security-tracker.debian.org/tracker/CVE-2026-117610) | expat | Vulnerable | 2.10.0-1 | External entity processing. Disable external entity handlers. |
+| [CVE-2026-118370](https://security-tracker.debian.org/tracker/CVE-2026-118370) | expat | Vulnerable | 2.10.0-1 | Attribute count overflow. Reject untrusted XML before parsing and bound input size. |
+| [CVE-2026-137992](https://security-tracker.debian.org/tracker/CVE-2026-137992) | expat | Vulnerable | Unfixed | Duplicate attribute declarations in DTDs. Disallow DTD processing and cap CPU time. |
+| [CVE-2026-76642](https://security-tracker.debian.org/tracker/CVE-2026-76642) | util-linux | Vulnerable, no-dsa | 2.42.3-1 | Post-mount hooks. Keep mount helpers and mount privileges out of the service. |
+| [CVE-2026-78408](https://security-tracker.debian.org/tracker/CVE-2026-78408) | util-linux | Vulnerable, no-dsa | 2.42.4-1 | Privileged nsenter cgroup handling. Avoid privileged namespace entry and host cgroup access. |
+| [CVE-2026-78409](https://security-tracker.debian.org/tracker/CVE-2026-78409) | util-linux | Vulnerable, no-dsa | 2.42.3-1 | Subdirectory mount handling. Avoid delegated subdirectory mounts and host filesystem access. |
+| [CVE-2026-78410](https://security-tracker.debian.org/tracker/CVE-2026-78410) | util-linux | Vulnerable, no-dsa | 2.42.3-1 | Restricted bind mounts. Avoid delegated bind mounts and writable host paths. |
+
+These controls are recommendations. Keep the non-root runtime, drop unnecessary capabilities and restrict ingress. Verify the actual image inventory, native libraries, locale and deployment privileges against the image digest before making any reachability decision. When Debian publishes fixes, rebuild from a refreshed base and verify the installed revisions and updated report before closing findings.
 
 ### Automated checks
 
 The [CI workflow](.github/workflows/ci.yml) runs a redacted Gitleaks check on fetched history for pushes and pull requests. The scanner container has a read-only repository mount and no network. [Dependabot](.github/dependabot.yml) is configured for weekly dependency updates. These checks do not provide automated package or image vulnerability scanning. That release control remains outstanding.
+
+**CI limitation.** Trivy is not configured or verified in GitHub Actions. CI does not report HIGH and CRITICAL image findings, fail on CRITICAL findings or retain vulnerability reports as artifacts. The uploaded Surefire reports cover tests only. The manual counts above are independent of CI.
 
 ### Local verification
 
