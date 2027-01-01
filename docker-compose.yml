@@ -1,0 +1,52 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: tickets
+      POSTGRES_USER: ${DB_USER:-tickets}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env or the shell}
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: ["inventory:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d tickets"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  redis:
+    image: redis:7-alpine
+    ports: ["127.0.0.1:6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  app:
+    build: .
+    ports: ["127.0.0.1:8080:8080"]
+    stop_grace_period: 35s
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--max-time", "3", "http://127.0.0.1:8080/actuator/health"]
+      start_period: 45s
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/tickets
+      DB_USER: ${DB_USER:-tickets}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env or the shell}
+      REDIS_HOST: redis
+      JWT_ISSUER: ${JWT_ISSUER:-https://localhost:8443}
+      JWT_JWKS: ${JWT_JWKS:-https://localhost:8443/.well-known/jwks.json}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-ticket-booking}
+      HOLD_TTL: ${HOLD_TTL:-10m}
+      EXPIRY_INTERVAL: ${EXPIRY_INTERVAL:-5s}
+      EXPIRY_BATCH: ${EXPIRY_BATCH:-50}
+      DB_POOL: ${DB_POOL:-16}
+      MOCK_DECLINE: ${MOCK_DECLINE:-false}
+volumes:
+  inventory: {}

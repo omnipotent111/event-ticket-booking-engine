@@ -1,0 +1,37 @@
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+    disable-swagger-default-url: true
+  override-with-generic-response: false
+spring:
+  security.oauth2.resourceserver.jwt:
+    issuer-uri: ${JWT_ISSUER:https://localhost:8443}
+    jwk-set-uri: ${JWT_JWKS:https://localhost:8443/.well-known/jwks.json}
+    audiences: ${JWT_AUDIENCE:ticket-booking}
+  application.name: event-ticket-booking-engine
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/tickets}
+    username: ${DB_USER:tickets}
+    password: ${DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: ${DB_POOL:16}
+      connection-timeout: 5000
+  jpa:
+    open-in-view: false
+    hibernate.ddl-auto: validate
+    properties.hibernate.jdbc.time_zone: UTC
+  data.redis:
+    host: ${REDIS_HOST:localhost}
+    port: ${REDIS_PORT:6379}
+    timeout: 1s
+    connect-timeout: 1s
+  transaction.default-timeout: 15s
+  lifecycle.timeout-per-shutdown-phase: 25s
+server.shutdown: graceful
+management.endpoint.health.show-details: never
+logging.structured.format.console: logstash
+booking:
+  ttl: ${HOLD_TTL:10m}
+  interval: ${EXPIRY_INTERVAL:5s}
+  batch: ${EXPIRY_BATCH:50}
+  decline: ${MOCK_DECLINE:false}

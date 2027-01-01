@@ -1,0 +1,5 @@
+# Optional local scale-out. Each replica receives a distinct loopback port.
+services:
+  app:
+    scale: 2
+    ports: !override ["127.0.0.1::8080"]
