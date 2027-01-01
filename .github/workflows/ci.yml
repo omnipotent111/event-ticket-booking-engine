@@ -1,0 +1,53 @@
+name: Verify booking engine
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Check Docker and Compose
+        run: |
+          docker version
+          docker compose version
+          export DB_PASSWORD="$(openssl rand -hex 32)"
+          docker compose config --quiet
+          docker compose -f docker-compose.yml -f compose.scale.yml config --quiet
+      - name: Verify Java 21 with PostgreSQL 16 and Redis 7 Testcontainers
+        run: mvn -B -ntp clean verify -DnativeTest=false -DfailIfNoTests=true
+      - name: Upload Surefire test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            target/surefire-reports/TEST-*.xml
+            target/surefire-reports/*.txt
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Build application image and start services
+        run: |
+          password="$(openssl rand -hex 32)"
+          echo "::add-mask::$password"
+          echo "DB_PASSWORD=$password" >> "$GITHUB_ENV"
+          export DB_PASSWORD="$password"
+          docker compose build app
+          docker compose up --no-build -d --wait --wait-timeout 180
+      - name: Check packaged service health
+        run: |
+          curl -fsS http://127.0.0.1:8080/actuator/health
+          curl -fsS http://127.0.0.1:8080/v3/api-docs -o /dev/null
+      - name: Stop disposable runner services
+        if: always() && env.DB_PASSWORD != ''
+        run: docker compose down --volumes
