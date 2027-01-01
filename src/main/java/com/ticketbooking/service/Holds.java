@@ -4,7 +4,7 @@ import java.util.*;
 import java.time.Duration;
 import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.types.Expiration;
-import org.springframework.data.redis.connection.RedisStringCommands.SetOption;
+import org.springframework.data.redis.connection.SetCondition;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import org.slf4j.*;
 import org.springframework.stereotype.Component;
@@ -40,7 +40,7 @@ public class Holds {
                 if (remaining <= 0) throw new BookingException(503, "Hold window elapsed");
                 Boolean acquired = redis.execute((RedisCallback<Boolean>) connection ->
                     connection.stringCommands().set(key.getBytes(UTF_8), owner.getBytes(UTF_8),
-                        Expiration.milliseconds(remaining), SetOption.SET_IF_ABSENT));
+                        SetCondition.ifAbsent(), Expiration.milliseconds(remaining)));
                 if (Boolean.TRUE.equals(acquired)) break;
                 if (attempt == 2) throw new BookingException(503, "Hold storage busy");
                 String stale = redis.opsForValue().get(key);

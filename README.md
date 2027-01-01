@@ -24,7 +24,7 @@ flowchart LR
 
 | Layer | Technology |
 |---|---|
-| API | Java 21, Spring Boot 3.5, MVC, Bean Validation, Spring Security OAuth2, Springdoc OpenAPI |
+| API | Java 21, Spring Boot 4.2.1, MVC, Bean Validation, Spring Security OAuth2, Springdoc OpenAPI 3.3.1 |
 | Persistence | PostgreSQL 16, Spring Data JPA, Hibernate, Flyway, Redis 7 with Lettuce |
 | Operations | Docker Compose, Actuator, SLF4J JSON logs with correlation IDs |
 | Verification | Maven, JUnit 5, Testcontainers, real HTTP requests, k6, GitHub Actions |
@@ -124,7 +124,11 @@ curl -fsS -X POST "$api/bookings/$id/confirm" -H "Authorization: Bearer $TOKEN" 
 
 Errors use application/problem+json. Expect 400 for invalid inputs or wrong-event seats, 404 for unknown events or bookings, 409 for allocation or payment-key conflicts, 410 for expired holds, 503 for storage or simulated gateway failure and 500 for unexpected errors. After uncertain payment outcomes retry the same booking and key.
 
-## Measured performance
+## Spring Boot 4 verification
+
+The [4.2.1 candidate benchmark](benchmarks/2027-01-02-boot-4.2.1.json) recorded 157,910 requests and no unexpected HTTP results. Two replicas each handled 250 contenders for one seat. One hold succeeded, 499 requests received 409 and SQL confirmed one active allocation. The 500-user p95 was 3.13 seconds versus 2.48 seconds in the [3.5.16 run](benchmarks/2027-01-02-boot-3.5.16.json). These single runs do not establish the cause of the difference. The mixed workload completed 9,856 bookings and confirmations.
+
+## Historical performance on Spring Boot 3
 
 Two independent runs recorded **287,482 HTTP requests** with zero unexpected errors. The [first run](benchmarks/2027-01-02.json) recorded 146,249 requests and the [repeat run](benchmarks/2027-01-02-rerun.json) recorded 141,233. Each 500-user race produced one successful hold and 499 conflicts. The table below describes the first run.
 
@@ -160,7 +164,7 @@ For the isolated benchmark, keep the ordinary single-instance stack running, the
 
 ### Verified on January 2, 2027
 
-Windows 11, Java 21, Docker Desktop 4.103.0 with Linux engine 29.10.2 and Compose 5.8.1. A clean Maven verification started real postgres:16-alpine and redis:7-alpine Testcontainers and built the Spring Boot JAR. Surefire reported **18 passed, 0 failures, 0 errors, 0 skipped** in 21.57 seconds. The 50-user test observed exactly one HTTP 201, 49 HTTP 409 responses and one active allocation.
+Windows 11, Java 21 and Docker Engine 29.10.2. A clean Spring Boot 4.2.1 Maven verification started real postgres:16-alpine and redis:7-alpine Testcontainers and built the Spring Boot JAR. Surefire reported **20 passed, 0 failures, 0 errors, 0 skipped** in 23.14 seconds. The original 18 tests remain, with new checks for management access and anonymous confirmation. The 50-user test observed exactly one HTTP 201, 49 HTTP 409 responses and one active allocation.
 
 JUnit 5 starts a random-port HTTP server. No running Compose stack is needed. Reports are in `target/surefire-reports`. The runnable jar is `target/event-ticket-booking-engine-1.0.0.jar`.
 

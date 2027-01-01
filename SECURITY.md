@@ -6,7 +6,41 @@ Please report security issues privately. Once this repository is public, use **S
 
 Include the affected commit or image ID, observed behavior, expected behavior, impact and any vendor advisory identifiers. Redact sensitive information. Where possible, provide a minimal example using synthetic data. The maintainer will review the report, coordinate a fix and discuss disclosure privately. There is no guaranteed response time or supported production release.
 
-## Release candidate maintenance record
+## Spring Boot 4 candidate — January 2, 2027
+
+**Private review pending.** The second maintainer scan covered the previous Spring Boot 3.5.16 image. It reported 33 findings (12 critical, 21 high), grouped as 22 Java and 11 Debian findings. These are package findings, potentially including the same advisory more than once. No post-migration severity counts are available. No exceptions or suppression rules were added.
+
+### Local verification
+
+The fresh Java 21 build produced image ID `sha256:7977aec860fc0114b826a33fcb6a3f752ba1ea91a5d8c9a7b896fbce05c2787d`. Both Boot autoconfiguration JARs in the running image are version 4.2.1. All 123 runtime library filenames matched the Maven-built application. Twenty tests passed with real PostgreSQL 16 and Redis 7, including all 18 previous tests and two new authorization checks. Both Compose replicas passed health checks and the [k6 run](benchmarks/2027-01-02-boot-4.2.1.json) verified database ownership, payment uniqueness and expiry. These checks establish functional compatibility only.
+
+### Advisory evidence
+
+| Identifier | Applicability and vendor guidance | Disposition |
+|---|---|---|
+| [CVE-2026-59414](https://spring.io/security/cve-2026-59414/) | Spring lists 3.5.16 in the affected range. The reported modules were Boot autoconfiguration and Actuator autoconfiguration. Spring identifies EndpointRequest and PathRequest matcher behavior as the relevant condition. ApiSecurity uses explicit method and path rules followed by denyAll. It does not configure either affected helper directly. This observation alone does not establish non-applicability. | The vendor lists 3.5.18 under enterprise support and 4.0.10 and 4.1.3 as open-source fixes. Both modules resolve to 4.2.1, outside the listed ranges. Keep the explicit allowlist. Regression coverage verifies public health without details, restricted management access, and the requirement for an authenticated booking owner. Await image-level confirmation. |
+
+Only one identifier was supplied. It is not possible to infer the remaining identifiers, package-to-CVE mappings, applicability or vendor patch levels from aggregate counts. Keep all unidentified findings open. Reconcile the two reports by ID and package path before release. In particular, do not deduct two findings just because two modules were mentioned.
+
+### Dependency choices
+
+[Spring Boot 4.2.1](https://spring.io/blog/2026/12/17/spring-boot-4-2-1-available-now/) manages the runtime stack. The target artifacts below were independently available on Maven Central. The resolved releases were tested as a set on Java 21. Crossing a release line requires matching a vendor advisory for that line before claiming a specific CVE is fixed.
+
+| Scanner target | Candidate | Compatibility decision |
+|---|---|---|
+| Spring Framework 7.0.9 | 7.1.1 | Boot 4.2 managed MVC and Security 7.2.1 |
+| Tomcat 10.1.62 | 11.0.30 | Keep Boot's Servlet 6.1 stack together |
+| Netty 4.1.137.Final | 4.2.22.Final | Managed transport for Lettuce 7.8.0.RELEASE |
+| Jackson 2.21.7 | 3.1.9 | Jackson 3 core and databind with the shared 2.21 annotations artifact. No Jackson 2 databind override. |
+| PostgreSQL JDBC 42.7.12 | 42.7.15 | Same maintenance line, tested with PostgreSQL 16 |
+
+Spring Data 4.2.1, Hibernate 7.4.18.Final, Flyway 12.11.0, Micrometer 1.18.1 and Testcontainers 2.0.5 use the parent BOM. [Springdoc 3.3.1](https://github.com/springdoc/springdoc-openapi/releases) is versioned separately. This migration uses the dedicated MVC, resource server and Flyway starters. Redis uses SetCondition.ifAbsent with millisecond expiration. Test requests use Spring RestClient against a random-port server. No schema, database locking order or payment transaction boundary changed.
+
+### Runtime decision
+
+The refreshed [Distroless Java 21 Debian 13 nonroot](https://github.com/GoogleContainerTools/distroless/blob/main/java/README.md) base resolved to the same digest as the 3.5.16 build below. No reduction in the 11 Debian findings is assumed. The [Temurin Alpine and UBI minimal alternatives](https://adoptium.net/installation/containers/) change the native environment or package inventory. Alpine uses musl. A different package inventory alone does not establish remediation. Retain the shell-free runtime, non-root UID/GID 65532 and the compiled Actuator probe until affected packages and vendor dispositions are available. Review updated base images as they become available.
+
+## Historical Spring Boot 3 maintenance record
 
 The original image was reported by the maintainer to have **59 Trivy findings** (15 critical and 44 high), grouped as 48 Java, six Ubuntu and five Pebble Go findings. These totals describe the previous build. They do not establish the exposure or remediation status of any individual issue in a replacement image.
 
@@ -40,12 +74,12 @@ The runtime changed from the general-purpose Temurin 21 JRE image to [Distroless
 
 The old Ubuntu package list cannot be carried over to the new distribution. The application does not install Pebble. A fresh image report is required to confirm the runtime package inventory and assess any remaining findings. Builder and runtime images are separate maintenance targets. Record the actual image ID for each review because registry tags can change.
 
-## Release decision
+### Historical 3.5.16 verification
 
 The January 2, 2027 local build used `docker build --pull --no-cache`. The runtime base resolved to `gcr.io/distroless/java21-debian13:nonroot@sha256:249e69f52732caa6fe4d316fbad209a624ca9652f9c3f61a0dfc91105bdee0e3`. The tested application image ID was `sha256:55e9a0a22e273a40272179ca1bb7ea853f272ae73bbffa345680681ef2275d5e`. A subsequent rebuild may have a different ID.
 
 All 18 integration tests passed. The [separate candidate run](benchmarks/2027-01-02-boot-3.5.16.json) recorded 130,042 requests and zero unexpected HTTP results. The 500-user race reached both replicas equally, with one successful hold, 499 conflicts and one active allocation. The payment test submitted 100 concurrent confirmations and verified a single payment row. Forced expiry across both schedulers left no stale hold keys. These functional checks do not replace a security assessment.
 
-**Review pending.** No updated severity counts are available. Keep the candidate private until the maintainer reviews the replacement image report. For each original finding, reconcile its identifier, package path, installed version and fixed version against the relevant vendor notice. Document any unresolved item and its applicability. Test success alone does not establish that a security issue is fixed.
+The second maintainer scan and subsequent migration are recorded above. Test success alone does not establish that a security issue is fixed.
 
 For deployment, supply independent database credentials, a trusted JWT issuer, audience and JWKS endpoint, and private data-service networking. The example environment file contains no signing key. Keep diagnostic logs and temporary token files out of source control. Payments are simulated.

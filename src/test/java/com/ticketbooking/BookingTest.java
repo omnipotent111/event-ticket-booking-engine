@@ -3,7 +3,7 @@ package com.ticketbooking;
 import com.ticketbooking.config.Settings;
 import com.ticketbooking.dto.Api.Hold;
 import com.ticketbooking.service.*;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.*;
@@ -20,14 +20,17 @@ import com.nimbusds.jose.crypto.RSASSASigner;
 import com.nimbusds.jwt.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.web.client.RestClient;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.*;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.testcontainers.containers.*;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import static org.assertj.core.api.Assertions.*;
 import static org.awaitility.Awaitility.await;
 
@@ -79,7 +82,7 @@ class BookingTest {
             registry.add("spring.datasource.username", () -> "tickets");
             return;
         }
-        var pg = new PostgreSQLContainer<>("postgres:16-alpine");
+        var pg = new PostgreSQLContainer("postgres:16-alpine");
         var redis = new GenericContainer<>("redis:7-alpine").withExposedPorts(6379);
         pg.start();
         redis.start();
@@ -90,7 +93,15 @@ class BookingTest {
         registry.add("spring.data.redis.port", () -> redis.getMappedPort(6379));
     }
 
-    @Autowired TestRestTemplate http;
+    private RestClient http;
+
+    @BeforeEach
+    void connect(@LocalServerPort int port) {
+        http = RestClient.builder().baseUrl("http://127.0.0.1:" + port)
+            // Preserve error responses for explicit HTTP status and problem-body assertions.
+            .defaultStatusHandler(HttpStatusCode::isError, (request, response) -> {})
+            .build();
+    }
     @Autowired JdbcTemplate sql;
     @Autowired StringRedisTemplate redis;
     @Autowired Bookings bookings;
@@ -103,14 +114,36 @@ class BookingTest {
             List.of(seat(seat)),USER)).bookingId();
     }
 
+    @Test void managementAccessPolicy() {
+        var health = http.get().uri("/actuator/health").retrieve().toEntity(JsonNode.class);
+        assertThat(health.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(health.getBody().path("status").asString()).isEqualTo("UP");
+        assertThat(health.getBody().has("components")).isFalse();
+        assertThat(health.getBody().has("details")).isFalse();
+        assertThat(http.get().uri("/actuator").retrieve().toBodilessEntity().getStatusCode())
+            .isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test void anonymousConfirmationCannotSettle() {
+        var id = second(26);
+        var headers = new HttpHeaders();
+        headers.set("Idempotency-Key", "anonymous-confirm");
+        var response = http.post().uri(API+"bookings/"+id+"/confirm").headers(h -> h.addAll(headers))
+            .retrieve().toEntity(String.class);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(sql.queryForObject("select status from bookings where id=?", String.class, id)).isEqualTo("HELD");
+        assertThat(sql.queryForObject("select count(*) from payment_keys where booking_id=?", Integer.class,id)).isZero();
+        assertThat(sql.queryForObject("select count(*) from payment_transactions where booking_id=?", Integer.class,id)).isZero();
+    }
+
     @Test void authenticatedOwnership() {
         var other = UUID.randomUUID();
         var url = API+"bookings/hold";
-        var anonymous = http.postForEntity(url,request(13),String.class);
+        var anonymous = http.post().uri(url).body(request(13)).retrieve().toEntity(String.class);
         assertThat(anonymous.getStatusCode().value()).isEqualTo(401);
         assertThat(anonymous.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_PROBLEM_JSON);
         assertThat(anonymous.getHeaders().getFirst("X-Correlation-ID")).isNotBlank();
-        assertThat(http.postForEntity(url,new HttpEntity<>(request(13),headers(other)),String.class)
+        assertThat(http.post().uri(url).headers(h -> h.addAll(headers(other))).body(request(13)).retrieve().toEntity(String.class)
             .getStatusCode().value()).isEqualTo(403);
         assertThat(active(13)).isZero();
         var id = second(22);
@@ -162,13 +195,14 @@ class BookingTest {
         return new Hold(EVENT, Arrays.stream(ids).mapToObj(BookingTest::seat).toList(), USER);
     }
     ResponseEntity<JsonNode> post(Hold hold) {
-        return http.postForEntity(API+"bookings/hold", new HttpEntity<>(hold, headers(hold.userId())), JsonNode.class);
+        return http.post().uri(API+"bookings/hold").headers(h -> h.addAll(headers(hold.userId())))
+            .body(hold).retrieve().toEntity(JsonNode.class);
     }
     int hold(int... ids) { return post(request(ids)).getStatusCode().value(); }
     UUID create(int... seats) {
         var response = post(request(seats));
         assertThat(response.getStatusCode().value()).isEqualTo(201);
-        return UUID.fromString(response.getBody().get("bookingId").asText());
+        return UUID.fromString(response.getBody().get("bookingId").asString());
     }
     ResponseEntity<JsonNode> pay(UUID id, String key) {
         return payAs(id,key,USER);
@@ -176,17 +210,18 @@ class BookingTest {
     ResponseEntity<JsonNode> payAs(UUID id, String key, UUID user) {
         var headers = headers(user);
         if (key != null) headers.set("Idempotency-Key", key);
-        return http.postForEntity(API+"bookings/"+id+"/confirm", new HttpEntity<>(headers), JsonNode.class);
+        return http.post().uri(API+"bookings/"+id+"/confirm").headers(h -> h.addAll(headers))
+            .retrieve().toEntity(JsonNode.class);
     }
     int active(int i) {
         return sql.queryForObject("select count(*) from booking_seats where seat_id=? and status in ('HELD','CONFIRMED')",
             Integer.class, seat(i));
     }
     String status(int i) {
-        var result = http.getForEntity(API+"events/"+EVENT+"/seats",JsonNode.class);
+        var result = http.get().uri(API+"events/"+EVENT+"/seats").retrieve().toEntity(JsonNode.class);
         assertThat(result.getHeaders().getFirst("X-Correlation-ID")).isNotBlank();
         assertThat(result.getBody().size()).isEqualTo(20);
-        return result.getBody().get(i-1).get("status").asText();
+        return result.getBody().get(i-1).get("status").asString();
     }
     List<Integer> race(int n, IntFunction<Integer> action) throws Exception {
         var pool = Executors.newFixedThreadPool(n);
@@ -211,8 +246,8 @@ class BookingTest {
     }
 
     @Test void openApiAndSwagger() {
-        var spec = http.getForObject("/v3/api-docs",JsonNode.class);
-        assertThat(spec.at("/components/securitySchemes/bearerAuth/scheme").asText()).isEqualTo("bearer");
+        var spec = http.get().uri("/v3/api-docs").retrieve().body(JsonNode.class);
+        assertThat(spec.at("/components/securitySchemes/bearerAuth/scheme").asString()).isEqualTo("bearer");
         var paths = spec.path("paths");
         assertThat(paths.size()).isEqualTo(5);
         for (var path : List.of("events","events/{id}/seats")) {
@@ -227,13 +262,13 @@ class BookingTest {
         }
         assertThat(paths.path(API+"bookings/hold").at("/post/requestBody/content/application~1json/example/seatIds").size()).isOne();
         assertThat(paths.path(API+"bookings/{id}/confirm").at("/post/responses/410").isObject()).isTrue();
-        assertThat(http.getForObject("/swagger-ui/index.html",String.class)).contains("Swagger UI");
-        assertThat(http.getForObject("/v3/api-docs/swagger-config",JsonNode.class).path("url").asText()).isEqualTo("/v3/api-docs");
+        assertThat(http.get().uri("/swagger-ui/index.html").retrieve().body(String.class)).contains("Swagger UI");
+        assertThat(http.get().uri("/v3/api-docs/swagger-config").retrieve().body(JsonNode.class).path("url").asString()).isEqualTo("/v3/api-docs");
     }
 
     @Test void catalogAndHealth() {
-        assertThat(http.getForObject(API+"events",JsonNode.class).size()).isEqualTo(2);
-        assertThat(http.getForObject("/actuator/health",JsonNode.class).path("status").asText()).isEqualTo("UP");
+        assertThat(http.get().uri(API+"events").retrieve().body(JsonNode.class).size()).isEqualTo(2);
+        assertThat(http.get().uri("/actuator/health").retrieve().body(JsonNode.class).path("status").asString()).isEqualTo("UP");
     }
 
     @Test void competingKey() throws Exception {
