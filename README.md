@@ -85,6 +85,8 @@ Open [Swagger UI](http://127.0.0.1:8080/swagger-ui.html) or download the [OpenAP
 
 ## Security model
 
+See [SECURITY.md](SECURITY.md) for private reporting instructions, the dependency maintenance record and release review status. The non-root Java 21 runtime includes its own Actuator health check. Compose inherits the check from the image.
+
 Spring Security uses stateless bearer authentication. The service validates the JWT signature, issuer, audience and token timestamps. It checks ownership again on payment replay. The application stores no signing key. Test fixtures generate temporary RSA keys and publish only the public key to the test verifier.
 
 Catalog and health reads are public. Booking requests require an RS256 bearer access token from your identity provider. Set JWT_ISSUER, JWT_JWKS (the provider's public key set URL reachable from the app) and JWT_AUDIENCE before startup. The default localhost URLs do not provision an issuer. Set TOKEN in the client shell to a valid access token and USER_ID to its UUID subject. The service checks that subject on both hold and confirmation, including payment retries. Missing credentials return 401, a mismatched hold user returns 403 and another user's booking returns 404.

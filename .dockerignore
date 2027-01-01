@@ -1,5 +1,8 @@
 *
 !pom.xml
+!docker/
+docker/*
+!docker/HealthCheck.java
 !src/
 !src/**
 **/.env*

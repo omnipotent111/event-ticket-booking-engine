@@ -24,12 +24,6 @@ services:
     build: .
     ports: ["127.0.0.1:8080:8080"]
     stop_grace_period: 35s
-    healthcheck:
-      test: ["CMD", "curl", "-fsS", "--max-time", "3", "http://127.0.0.1:8080/actuator/health"]
-      start_period: 45s
-      interval: 10s
-      timeout: 5s
-      retries: 5
     depends_on:
       postgres:
         condition: service_healthy
