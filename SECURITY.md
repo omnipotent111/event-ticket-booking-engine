@@ -8,19 +8,41 @@ Include the affected commit or image ID, observed behavior, expected behavior, i
 
 ## Spring Boot 4 candidate — January 2, 2027
 
-**Private review pending.** The second maintainer scan covered the previous Spring Boot 3.5.16 image. It reported 33 findings (12 critical, 21 high), grouped as 22 Java and 11 Debian findings. These are package findings, potentially including the same advisory more than once. No post-migration severity counts are available. No exceptions or suppression rules were added.
+**Maintainer-reported Trivy results.** These counts cover high and critical package findings. A finding can appear in multiple packages. The totals do not count unique CVEs or establish exploitability.
+
+| Candidate | Critical | High | Total | Reported breakdown |
+|---|---:|---:|---:|---|
+| Boot 3.5.7 | 15 | 44 | 59 | 48 Java, 6 Ubuntu, 5 Pebble |
+| Boot 3.5.16 | 12 | 21 | 33 | 22 Java, 11 Debian |
+| Boot 4.2.1 | 0 | 11 | 11 | 0 high or critical Java findings, 11 high Debian findings |
+
+The latest manual scan reported 48 fewer high and critical findings than the original (48 / 59 = 81.36%). The scan was supplied as a summary. Its image digest, scanner database timestamp and full report were unavailable for independent comparison. No findings were suppressed or accepted as exceptions.
+
+### Outstanding Debian runtime review
+
+All 11 high findings remain open. The summary lists no fixed versions. That does not establish that Debian has no patches. The summary contains no Debian CVE identifiers, affected packages or installed revisions. Individual applicability, vendor status and package-specific mitigations cannot be assigned from the count.
+
+For each supplied ID, record the binary and source package, installed Debian revision and the trixie disposition in the [Debian Security Tracker](https://security-tracker.debian.org/tracker/). Link the relevant [Debian security advisory](https://www.debian.org/security/) and compare Debian package revisions, including backports. Record the runtime feature involved, an evidence-based applicability decision, any fixed revision, interim controls and a review date. Reconcile the findings against the exact reviewed image before closing them.
+
+Until that review, keep the deployment private, restrict ingress and service-to-service traffic, avoid privileged containers and host mounts, and rebuild when updated base packages become available. The non-root process and shell-free image limit available privileges and tools. They do not establish that a library is unaffected.
+
+### Automated checks
+
+The [CI workflow](.github/workflows/ci.yml) runs a redacted Gitleaks check on fetched history for pushes and pull requests. The scanner container has a read-only repository mount and no network. [Dependabot](.github/dependabot.yml) is configured for weekly dependency updates. These checks do not provide automated package or image vulnerability scanning. That release control remains outstanding.
 
 ### Local verification
 
-The fresh Java 21 build produced image ID `sha256:7977aec860fc0114b826a33fcb6a3f752ba1ea91a5d8c9a7b896fbce05c2787d`. Both Boot autoconfiguration JARs in the running image are version 4.2.1. All 123 runtime library filenames matched the Maven-built application. Twenty tests passed with real PostgreSQL 16 and Redis 7, including all 18 previous tests and two new authorization checks. Both Compose replicas passed health checks and the [k6 run](benchmarks/2027-01-02-boot-4.2.1.json) verified database ownership, payment uniqueness and expiry. These checks establish functional compatibility only.
+The initial Boot 4 build produced image ID `sha256:7977aec860fc0114b826a33fcb6a3f752ba1ea91a5d8c9a7b896fbce05c2787d`. The [original Boot 4 k6 run](benchmarks/2027-01-02-boot-4.2.1.json) is preserved. The local release-candidate tag at final verification pointed to `sha256:9510513c033cbfac968c445378fa9791ab7d0683a6a6e21b680a3682e56ba2ba`. The clean Maven run passed 20 tests on PostgreSQL 16 and Redis 7, including booking ownership and restricted management access. Functional compatibility does not establish security clearance.
+
+The final release check compared SHA-256 content hashes for all 151 files under `BOOT-INF/classes` and `BOOT-INF/lib` in the running image's JAR against the clean local build. All matched. This comparison covers the application payload only. It does not verify the OS packages or identify the maintainer's scanned image.
 
 ### Advisory evidence
 
 | Identifier | Applicability and vendor guidance | Disposition |
 |---|---|---|
-| [CVE-2026-59414](https://spring.io/security/cve-2026-59414/) | Spring lists 3.5.16 in the affected range. The reported modules were Boot autoconfiguration and Actuator autoconfiguration. Spring identifies EndpointRequest and PathRequest matcher behavior as the relevant condition. ApiSecurity uses explicit method and path rules followed by denyAll. It does not configure either affected helper directly. This observation alone does not establish non-applicability. | The vendor lists 3.5.18 under enterprise support and 4.0.10 and 4.1.3 as open-source fixes. Both modules resolve to 4.2.1, outside the listed ranges. Keep the explicit allowlist. Regression coverage verifies public health without details, restricted management access, and the requirement for an authenticated booking owner. Await image-level confirmation. |
+| [CVE-2026-59414](https://spring.io/security/cve-2026-59414/) | Spring lists 3.5.16 in the affected range. The reported modules were Boot autoconfiguration and Actuator autoconfiguration. Spring identifies EndpointRequest and PathRequest matcher behavior as the relevant condition. ApiSecurity uses explicit method and path rules followed by denyAll. It does not configure either affected helper directly. This observation alone does not establish non-applicability. | The vendor lists 3.5.18 under enterprise support and 4.0.10 and 4.1.3 as open-source fixes. Both modules in the locally tested image are 4.2.1, outside the listed ranges. Keep the explicit allowlist. Regression coverage verifies public health without details, restricted management access and booking ownership. |
 
-Only one identifier was supplied. It is not possible to infer the remaining identifiers, package-to-CVE mappings, applicability or vendor patch levels from aggregate counts. Keep all unidentified findings open. Reconcile the two reports by ID and package path before release. In particular, do not deduct two findings just because two modules were mentioned.
+This Spring advisory was identified in the earlier scan. It is separate from the 11 Debian findings. The latest summary reports no high or critical Java findings. Individual report rows remain unavailable.
 
 ### Dependency choices
 

@@ -2,6 +2,17 @@
 
 Spring MVC validates requests at the boundary. Bookings owns transaction boundaries. Inventory issues explicit SQL for row locks and payment-key registration alongside JPA queries. EventRepository exposes catalog reads through Spring Data. Flyway owns schema evolution.
 
+## Release architecture
+
+| Boundary | Runtime components | Verification |
+|---|---|---|
+| HTTP | Java 21, Spring Boot 4.2.1, Spring Framework 7.1.1, Tomcat 11.0.30, Jackson Databind 3.1.9, Springdoc 3.3.1 | Swagger UI, OpenAPI and Actuator each returned HTTP 200 in Compose |
+| Identity | Spring Security 7.2.1, stateless JWT authentication | Signed test tokens, ownership checks, anonymous confirmation rejection and restricted management access |
+| Storage | PostgreSQL 16, JDBC 42.7.15, Spring Data 4.2.1, Hibernate 7.4.18.Final, Flyway 12.11.0 | Two schema migrations, transactional rollback and unique active allocation tests |
+| Leases | Redis 7, Lettuce 7.8.0.RELEASE, Netty 4.2.22.Final | TTL bounds, ownership-safe cleanup and competing expiry workers |
+
+The application runs on Distroless Java 21, Debian 13, as UID/GID 65532. A compiled Java probe checks Actuator on loopback. The deployment retains 11 reported high-severity operating-system findings under review. See [the security record](SECURITY.md) for the scope of that assessment.
+
 ## Persistent model
 
 ```mermaid
@@ -74,7 +85,7 @@ At PostgreSQL READ COMMITTED, each writer locks all affected seat rows using ORD
 
 After waiting, the holder checks clock_timestamp() and retires expired HELD allocations for the requested seats only. The scheduler completes the old booking and any remaining allocations later. Availability reads ignore overdue holds immediately. The active_seat partial unique index includes HELD and CONFIRMED rows. Expired history stays queryable. A timestamp crossing its deadline does not change index membership, so retiring stale rows before insertion is essential. A conflicting insert rolls back the entire group.
 
-Spring Data Redis uses setIfAbsent with a millisecond timeout for the default ten-minute lease. Under the seat lock and after the database proves availability, a leftover owner can be removed by comparing its observed value in Lua before deleting. Acquisition retries are bounded. The booking UUID identifies ownership. A transaction callback registered before the first write removes matching keys on rollback. Confirmation and expiry register cleanup for commit only. A delayed callback cannot delete a replacement owner's key. Redis expiration and database deadlines can differ slightly. PostgreSQL decides all reads and writes.
+Spring Data Redis uses `SetCondition.ifAbsent()` and millisecond expiration for `SET NX PX`. The default ten-minute lease uses the remaining time to the database deadline. Under the seat lock and after the database proves availability, a leftover owner can be removed by comparing its observed value in Lua before deleting. Acquisition retries are bounded. The booking UUID identifies ownership. A transaction callback registered before the first write removes matching keys on rollback. Confirmation and expiry register cleanup for commit only. A delayed callback cannot delete a replacement owner's key. Redis expiration and database deadlines can differ slightly. PostgreSQL decides all reads and writes.
 
 ## Settlement and expiry
 
@@ -117,9 +128,13 @@ The [benchmark](PERFORMANCE.md) uses a separate Compose project, the same applic
 
 For the scheduler test, a database session locks the seats across the expiry deadline. Both workers must log the same three candidates before the lock is released. They then serialize through the existing transaction boundary and recheck status. The test checks expired rows and Redis keys, and checks that the fourth, paid booking survives. This deliberately exercises overlapping work without introducing a distributed scheduler lock.
 
+The [final local verification](benchmarks/2027-01-02-final.json) confirmed that both workers saw all three candidates, three bookings expired and no stale hold keys remained. The same run sent 250 contenders to each replica. The single-seat race produced one hold, 499 conflicts and one active allocation. The p95 was 3.18 seconds across those 500 requests. The separate confirmation race recorded 100 successful responses and one payment. These observations cover two JVMs on a single Docker host.
+
 ### API documentation
 
 Springdoc generates the controller schemas and paths at runtime. OpenApiConfig supplies examples, operation-specific errors, the Bearer scheme and the Actuator health operation. ApiSecurity permits public documentation reads. Booking writes from Swagger UI follow the same JWT and ownership checks as other clients. Restrict documentation at the network boundary if required.
+
+### Failure recovery and deployment limits
 
 - Database rollback undoes all allocations, keys and payment records in that transaction. An outage during Redis acquisition fails the hold. Cleanup failure after commit leaves a key until TTL or stale-key repair. Loss of Redis data cannot release database ownership.
 - The mock charge is the unique payment row flushed in the caller's transaction. Rollback removes it. A retry after a lost commit response returns the same receipt. A real external charge cannot participate in this local transaction and introduces an ambiguous crash window.

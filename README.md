@@ -27,7 +27,7 @@ flowchart LR
 | API | Java 21, Spring Boot 4.2.1, MVC, Bean Validation, Spring Security OAuth2, Springdoc OpenAPI 3.3.1 |
 | Persistence | PostgreSQL 16, Spring Data JPA, Hibernate, Flyway, Redis 7 with Lettuce |
 | Operations | Docker Compose, Actuator, SLF4J JSON logs with correlation IDs |
-| Verification | Maven, JUnit 5, Testcontainers, real HTTP requests, k6, GitHub Actions |
+| Verification | Maven, JUnit Jupiter 6.1.3, Testcontainers 2.0.5, real HTTP requests, k6, GitHub Actions |
 
 ### Concurrency control
 
@@ -85,7 +85,9 @@ Open [Swagger UI](http://127.0.0.1:8080/swagger-ui.html) or download the [OpenAP
 
 ## Security model
 
-See [SECURITY.md](SECURITY.md) for private reporting instructions, the dependency maintenance record and release review status. The non-root Java 21 runtime includes its own Actuator health check. Compose inherits the check from the image.
+The latest maintainer-reported Trivy scan recorded zero critical findings and zero high or critical Java dependency findings. **11 high Debian findings remain open.** Trivy listed no fixed versions for those rows. The high and critical count fell from 59 to 11 (81.36%). See [SECURITY.md](SECURITY.md) for scope, limits and reporting instructions.
+
+The non-root Java 21 runtime includes its own Actuator health check. Compose inherits the check from the image.
 
 Spring Security uses stateless bearer authentication. The service validates the JWT signature, issuer, audience and token timestamps. It checks ownership again on payment replay. The application stores no signing key. Test fixtures generate temporary RSA keys and publish only the public key to the test verifier.
 
@@ -126,6 +128,10 @@ Errors use application/problem+json. Expect 400 for invalid inputs or wrong-even
 
 ## Spring Boot 4 verification
 
+The [final local run](benchmarks/2027-01-02-final.json) completed **158,896 requests with zero unexpected HTTP results** across two replicas. Each replica handled 250 of the 500 customers contending for one seat. One hold succeeded and 499 requests returned HTTP 409. PostgreSQL recorded one active allocation. In a separate race, 100 confirmation requests for the same booking produced one simulated payment. Both schedulers saw the same three expired bookings. The final database counts matched at 9,597 confirmed bookings, distinct active seats, active allocations and payments.
+
+### Earlier candidate
+
 The [4.2.1 candidate benchmark](benchmarks/2027-01-02-boot-4.2.1.json) recorded 157,910 requests and no unexpected HTTP results. Two replicas each handled 250 contenders for one seat. One hold succeeded, 499 requests received 409 and SQL confirmed one active allocation. The 500-user p95 was 3.13 seconds versus 2.48 seconds in the [3.5.16 run](benchmarks/2027-01-02-boot-3.5.16.json). These single runs do not establish the cause of the difference. The mixed workload completed 9,856 bookings and confirmations.
 
 ## Historical performance on Spring Boot 3
@@ -148,7 +154,7 @@ The highest throughput was the seat read workload. A hot seat serializes writers
 
 ## Testing and CI
 
-With Java 21, Maven and Docker running, execute `mvn clean verify`. Testcontainers provides its own databases and credentials. The [CI workflow](.github/workflows/ci.yml) runs on pushes and pull requests, caches Maven dependencies, uploads Surefire reports for seven days, builds the Docker image and checks health and OpenAPI on a disposable stack.
+With Java 21, Maven and Docker running, execute `mvn clean verify`. Testcontainers provides its own databases and credentials. The [CI workflow](.github/workflows/ci.yml) is configured to check Git history for exposed secrets, cache Maven dependencies, upload Surefire reports for seven days, build the Docker image and check health and OpenAPI on pushes and pull requests. Hosted CI results are pending publication.
 
 ### Two instances and performance tests
 
@@ -164,9 +170,9 @@ For the isolated benchmark, keep the ordinary single-instance stack running, the
 
 ### Verified on January 2, 2027
 
-Windows 11, Java 21 and Docker Engine 29.10.2. A clean Spring Boot 4.2.1 Maven verification started real postgres:16-alpine and redis:7-alpine Testcontainers and built the Spring Boot JAR. Surefire reported **20 passed, 0 failures, 0 errors, 0 skipped** in 23.14 seconds. The original 18 tests remain, with new checks for management access and anonymous confirmation. The 50-user test observed exactly one HTTP 201, 49 HTTP 409 responses and one active allocation.
+Windows 11, Java 21 and Docker Engine 29.10.2. A clean Spring Boot 4.2.1 Maven verification started real postgres:16-alpine and redis:7-alpine Testcontainers and built the Spring Boot JAR. Surefire reported **20 passed, 0 failures, 0 errors, 0 skipped** in 25.14 seconds. The original 18 tests remain, with new checks for management access and anonymous confirmation. The 50-user test observed exactly one HTTP 201, 49 HTTP 409 responses and one active allocation.
 
-JUnit 5 starts a random-port HTTP server. No running Compose stack is needed. Reports are in `target/surefire-reports`. The runnable jar is `target/event-ticket-booking-engine-1.0.0.jar`.
+Spring Boot starts a random-port HTTP server for the tests. No running Compose stack is needed. Reports are in `target/surefire-reports`. The runnable jar is `target/event-ticket-booking-engine-1.0.0.jar`.
 
 The contention test waits for 50 workers, releases them together and collects all HTTP results under a shared deadline. It requires one 201, 49 conflicts and one active database allocation. Worker exceptions fail the test. Other cases cover overlapping groups, rollback, uniqueness, payment replay, competing keys, simulated decline, expiry and stale Redis ownership.
 

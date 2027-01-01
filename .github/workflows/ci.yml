@@ -5,6 +5,22 @@ on:
 permissions:
   contents: read
 jobs:
+  secrets:
+    name: Check Git history for exposed secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Gitleaks 8.24.3 (redacted, read-only)
+        run: |
+          docker run --rm --network none \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo \
+            -v "$GITHUB_WORKSPACE:/repo:ro" \
+            zricethezav/gitleaks@sha256:e1b35e12a8c6fa8901f060459cfb6b2fc4c484d3afbe3b029733a3bbfab07055 \
+            git /repo --log-opts="--all" --redact=100 --no-banner
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 25
